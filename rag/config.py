@@ -64,8 +64,9 @@ RETRIEVE_N = 30              # candidati dense (recall largo)
 TOP_K = 6                   # tenuti dopo rerank (precisione)
 
 # ---- generazione LLM (API swappable) ----
-# scegli il provider via env: LLM_PROVIDER=claude|ollama
+# scegli il provider via env: LLM_PROVIDER=claude|ollama|openai (openai = server compatibile, es. llama.cpp o vLLM)
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "claude")
 LLM_MODEL = os.environ.get("LLM_MODEL", "claude-opus-4-8")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+OPENAI_BASE_URL = os.environ.get("OPENAI_BASE_URL", "http://127.0.0.1:8080/v1")

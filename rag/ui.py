@@ -31,11 +31,18 @@ with tab_sem:
     k = c1.slider("Top-k (dopo rerank)", 1, 20, 6)
     n = c2.slider("Candidati dense", 10, 60, 30)
     tipo = c3.selectbox("Tipo documento", ["tutti", "FI", "RCP"])
+    gen = st.checkbox(f"Genera risposta con l'LLM ({s5.LLM_PROVIDER})")
 
     if st.button("Cerca", type="primary") and q.strip():
         where = None if tipo == "tutti" else {"tipo": tipo}
         with st.spinner("dense search + cross-encoder rerank..."):
             hits = s5.retrieve(q, k=k, n=n, where=where)
+        if gen and hits:
+            with st.spinner(f"generazione ({s5.LLM_PROVIDER})..."):
+                try:
+                    st.info(s5.answer(q, hits=hits))
+                except Exception as e:   # chiave mancante, server spento, ...
+                    st.error(f"LLM non disponibile: {e}")
         st.write(f"{len(hits)} risultati")
         for h in hits:
             m = h["meta"]

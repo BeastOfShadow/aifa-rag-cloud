@@ -16,7 +16,7 @@ import chromadb
 from sentence_transformers import SentenceTransformer, CrossEncoder
 from config import (DB_PATH, CHROMA_DIR, CHROMA_COLLECTION, EMBED_MODEL,
                     RERANK_MODEL, RETRIEVE_N, TOP_K,
-                    LLM_PROVIDER, LLM_MODEL, OLLAMA_MODEL, OLLAMA_HOST, pick_device)
+                    LLM_PROVIDER, LLM_MODEL, OLLAMA_MODEL, OLLAMA_HOST, OPENAI_BASE_URL, pick_device)
 
 _model = None
 _reranker = None
@@ -71,8 +71,18 @@ def _gen_ollama(prompt: str) -> str:
     return r.json()["response"]
 
 
+def _gen_openai(prompt: str) -> str:
+    """Server con API compatibile OpenAI (llama.cpp llama-server --jinja, vLLM). Thinking spento per Qwen3."""
+    import httpx
+    r = httpx.post(f"{OPENAI_BASE_URL}/chat/completions",
+                   json={"messages": [{"role": "user", "content": prompt}], "max_tokens": 1024,
+                         "chat_template_kwargs": {"enable_thinking": False}},
+                   timeout=600)
+    return r.json()["choices"][0]["message"]["content"].split("</think>")[-1].strip()
+
+
 def generate(prompt: str) -> str:
-    return {"claude": _gen_claude, "ollama": _gen_ollama}[LLM_PROVIDER](prompt)
+    return {"claude": _gen_claude, "ollama": _gen_ollama, "openai": _gen_openai}[LLM_PROVIDER](prompt)
 
 
 # ---------- SQL diretto (per domande strutturate, no RAG) ----------
@@ -96,8 +106,8 @@ BRANI:
 RISPOSTA:"""
 
 
-def answer(question: str, k: int = TOP_K, where: dict | None = None) -> str:
-    hits = retrieve(question, k=k, where=where)
+def answer(question: str, k: int = TOP_K, where: dict | None = None, hits: list | None = None) -> str:
+    hits = hits if hits is not None else retrieve(question, k=k, where=where)
     ctx = "\n\n".join(
         f"[{h['meta'].get('denominazione','?')} | {h['meta']['tipo']} | "
         f"{h['meta'].get('section','')[:60]} | rerank={h['score']}]\n{h['text']}"
@@ -109,7 +119,12 @@ if __name__ == "__main__":
     import sys
     q = sys.argv[1] if len(sys.argv) > 1 else "Per cosa si usa la senna? Controindicazioni?"
     print("Q:", q, "\n")
-    for h in retrieve(q):
+    hits = retrieve(q)
+    for h in hits:
         print(f"- rerank={h['score']:>7} dense={h['dense']:>6} | "
               f"{h['meta'].get('denominazione','?')} | {h['meta']['tipo']} | "
               f"{h['meta'].get('section','')[:45]}")
+    if LLM_PROVIDER == "claude" and "ANTHROPIC_API_KEY" not in os.environ:
+        print("\n(ANTHROPIC_API_KEY non impostata: solo retrieval; LLM_PROVIDER=ollama per un modello locale)")
+    else:
+        print("\nA:", answer(q, hits=hits))
