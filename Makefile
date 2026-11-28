@@ -91,7 +91,9 @@ deploy:
 	    { sudo blkid /dev/vdb > /dev/null || sudo mkfs.ext4 -q /dev/vdb; } && sudo mkdir -p /mnt/vol && \
 	    { mountpoint -q /mnt/vol || sudo mount /dev/vdb /mnt/vol; } && sudo chown cc: /mnt/vol && \
 	    mkdir -p /mnt/vol/samples /mnt/vol/results-$(CONFIG) && \
-	    ln -sfn /mnt/vol/samples $(REPO)/samples && ln -sfn /mnt/vol/results-$(CONFIG) $(REPO)/results/$(CONFIG); \
+	    R=$(REPO)/results/$(CONFIG) && \
+	    if [ -d $$R ] && [ ! -L $$R ]; then cp -a $$R/. /mnt/vol/results-$(CONFIG)/ && rm -rf $$R; fi && \
+	    ln -sfn /mnt/vol/samples $(REPO)/samples && ln -sfn /mnt/vol/results-$(CONFIG) $$R; \
 	  fi && \
 	  mkdir -p $(REPO)/$(SAMPLE_DIR)' && \
 	$(SSH) $(REMOTE) 'tar -xzf - -C $(REPO)/$(SAMPLE_DIR)' < $(SAMPLE) && \

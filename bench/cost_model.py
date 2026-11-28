@@ -52,7 +52,8 @@ costs.to_csv(RESULTS / "costs.csv", index=False)
 # ---- configurazione eterogenea (split): s3 su una VM solo CPU, s4 sulla VM GPU ----
 # Prima tornata: composta dai tempi per fase. Seconda: eseguita sul corpus completo con 16 vCPU (split-cpu,
 # make fetch-md e push-md attraverso il Mac, split-gpu), composta per il campione e per la VM da 8 vCPU.
-infra = pd.read_csv(RESULTS / "infra_times.csv").set_index("target")["seconds"]   # fetch-md e push-md: una riga
+# fetch-md e push-md: la prima riga per target è quella della split misurata; quelle aggiunte dopo si ignorano
+infra = pd.read_csv(RESULTS / "infra_times.csv").groupby("target")["seconds"].first()
 
 
 def median(tornata, config, sample, phase):

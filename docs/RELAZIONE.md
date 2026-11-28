@@ -57,7 +57,7 @@ Le 159.708 confezioni corrispondono a 12.599 farmaci distinti (`COD_FARMACO`). I
 
 ### 2.2 Pipeline
 
-La pipeline è un RAG [2]: per rispondere a una domanda cerca nei documenti i passaggi più pertinenti e li passa a un modello linguistico, che risponde basandosi su quelli. È *ibrido* perché le domande sui dati tabellari (per esempio "quali farmaci contengono il principio attivo X") si risolvono in SQL su SQLite, mentre il testo dei documenti è indicizzato in un database vettoriale (ChromaDB [9]). 
+La pipeline è un RAG [2]: per rispondere a una domanda cerca nei documenti i passaggi più pertinenti e li passa a un modello linguistico, che risponde basandosi su quelli. È *ibrido* perché accanto al database vettoriale (ChromaDB [9]), in cui è indicizzato il testo dei documenti, c'è un livello strutturato in SQLite. Le domande sui dati tabellari (per esempio "quali farmaci contengono il principio attivo X") si fanno in SQL, dalla scheda SQL dell'interfaccia (`ui.py`) o con la funzione `sql()` di `s5_query.py`, mentre quelle sul contenuto dei documenti passano dalla ricerca vettoriale. Non c'è uno smistamento automatico tra i due, la scelta la fa l'utente.
 
 La pipeline è composta da cinque fasi distinte:
 
@@ -69,7 +69,7 @@ La pipeline è composta da cinque fasi distinte:
 | s4 | `s4_index.py` | divisione in frammenti (chunking) per sezione, embedding con bge-m3 [3], indicizzazione | GPU |
 | s5 | `s5_query.py` | ricerca di 30 frammenti candidati → riordino con bge-reranker-v2-m3 [4], ne restano 6 → risposta del modello linguistico | latenza |
 
-Di seguito elenco le varie fasi spiegate nel dettaglio, mentre per il diario completo della prima versione si può leggere [LAVORO_SVOLTO.md](../LAVORO_SVOLTO.md).
+Di seguito elenco le varie fasi spiegate nel dettaglio, mentre per il diario completo della prima versione si può leggere [LAVORO_SVOLTO.md](archivio/LAVORO_SVOLTO.md).
 
 #### 2.2.1 s1, dati strutturati
 
@@ -77,7 +77,7 @@ Nella prima fase carico i tre CSV in dati strutturati all'interno di SQLite, and
 
 #### 2.2.2 s2, download
 
-In seguito scarico i PDF in parallelo, ma con al massimo 6 richieste alla volta per non sovraccaricare i server AIFA (altrimenti il server potrebbe rispondere con un timeout per le troppe richieste effettuate in poco tempo), e ritento fino a 3 volte in caso di errore. L'esito di ogni download (riuscito, 404, 500) finisce in una tabella SQLite, in modo da tenere traccia di quali farmaci abbiano dato errore e da far ripartire un run interrotto da dove si era fermato, sapendo quali documenti mancano e perché.
+In seguito scarico i PDF in parallelo, ma con al massimo 6 richieste alla volta per non sovraccaricare i server AIFA (altrimenti il server potrebbe rispondere con un timeout per le troppe richieste effettuate in poco tempo), e ritento fino a 3 volte in caso di errore. L'esito di ogni download (riuscito, 404, 500) finisce in una tabella SQLite, in modo da tenere traccia di quali farmaci abbiano dato errore e perché. Un run interrotto riparte da dove si era fermato, saltando i documenti già presenti su disco.
 
 #### 2.2.3 s3, conversione
 
@@ -89,7 +89,7 @@ Durante l'indicizzazione ho deciso di togliere il testo legale che AIFA ripete i
 
 #### 2.2.5 s5, interrogazione
 
-Infine c'è la fase di interrogazione, in cui la domanda diventa un vettore con lo stesso modello usato in s4 e vengono recuperati i 30 frammenti più vicini. Un secondo modello (*reranker*), più lento ma più preciso, rilegge ogni coppia domanda–frammento e tiene i 6 migliori. Questi passano al modello linguistico (Claude, oppure un modello locale con Ollama), a cui chiedo nel prompt di rispondere solo in base ai frammenti, di dire se l'informazione manca e di citare sempre il farmaco da cui la prende.
+Infine c'è la fase di interrogazione, in cui la domanda diventa un vettore con lo stesso modello usato in s4 e vengono recuperati i 30 frammenti più vicini. Un secondo modello (*reranker*), più lento ma più preciso, rilegge ogni coppia domanda–frammento e tiene i 6 migliori. Questi passano al modello linguistico (Claude, un modello locale con Ollama, oppure un server con API compatibile OpenAI come llama.cpp), a cui chiedo nel prompt di rispondere solo in base ai frammenti, di dire se l'informazione manca e di citare sempre il farmaco da cui la prende.
 
 ---
 
@@ -103,7 +103,7 @@ Nel dettaglio:
 - lease e istanza creati dalla dashboard, configurazione con `chameleon/bootstrap.sh` via SSH;
 - run completo con `chameleon/run_full.sh`, risultati riportati in locale con `rsync`.
 
-Risultati (commit `93b93de`, tag `baseline-v0`):
+Risultati (commit `86527c0`, tag `baseline-v0`):
 
 | Fase | Cloud (H100 + 48 vCPU) | Note |
 |---|---|---|
@@ -137,7 +137,7 @@ Una configurazione è la combinazione di macchina e dispositivo su cui eseguo la
 | `cloud-cpu-l` | Chameleon KVM@TACC, flavor `m1.xxlarge` | 16 vCPU Intel Haswell, 32 GB; creata con l'IaC |
 | `cloud-gpu` | Chameleon KVM@TACC, flavor `g1.h100.pci.1` | 1× H100 94 GB, 48 vCPU Xeon Platinum 8468, 250 GB |
 | `cloud-gpu-full` | come `cloud-gpu` | corpus completo, una esecuzione |
-| `cloud-split` | `cloud-cpu-l` per s3 + `cloud-gpu` per s4 | calcolata dai tempi per fase (§7.6) |
+| `cloud-split` | `cloud-cpu-l` per s3 + `cloud-gpu` per s4 | calcolata dai tempi per fase nella prima tornata (§7.6), eseguita nella seconda come `split-cpu` + `split-gpu` |
 | `local-cpu-ocr-1t` | Mac mini M4 (2024) | come `local-cpu-ocr`, con un thread per sessione di onnxruntime (§7.1.1) |
 | `local-cpu-v2`, `local-mps-v2`, `cloud-cpu-s-v2`, `cloud-cpu-l-v2`, `cloud-gpu-v2` | come senza suffisso | stesse misure ripetute con l'ambiente allineato (§4.4) |
 | `split-cpu` | come `cloud-cpu-l` | s1, s2 e s3 sul corpus completo con 16 worker |
@@ -154,12 +154,12 @@ Ripetere più volte la pipeline sul corpus completo per ogni configurazione non 
 - 1.000 PDF richiesti, **972 validi**, che producono **31.905 chunk** senza OCR e **31.365** con OCR (§9);
 - archiviato come `samples/n500.tar.gz` (SQLite con il manifest + PDF, 294 MB) e copiato su ogni VM (§5.3).
 
-All'inizio pensavo di poter ricavare i tempi del corpus completo da quelli del campione con una semplice proporzione, in base al numero di documenti per s3 e al numero di chunk per s4. Il full run del 28/10 mi ha permesso di verificarlo, e la proporzione **sottostima** i tempi reali del 25–36% perché i documenti del campione sono più brevi di quelli del resto del corpus (§7.5).
+All'inizio pensavo di poter ricavare i tempi del corpus completo da quelli del campione con una semplice proporzione, in base al numero di documenti per s3 e al numero di chunk per s4. Il full run del 28/10 mi ha permesso di verificarlo, e la proporzione **sottostima** i tempi reali del 25–56% perché i documenti del campione sono più brevi di quelli del resto del corpus (§7.5).
 
 ### 4.3 Strumentazione
 
 Ogni misura è un run di `bench/run.sh`, che:
-1. crea una cartella `results/<config>/<run_id>/` con una copia del database del campione e un collegamento in sola lettura ai PDF, così ogni run parte dallo stesso stato e non tocca i dati della baseline;
+1. crea una cartella `results/<config>/<run_id>/` con una copia del database del campione e un collegamento ai PDF, che `run.sh` conserva impostando `KEEP_PDF=1`, così ogni run parte dallo stesso stato e non tocca i dati della baseline;
 2. esegue le fasi richieste registrando inizio, fine e durata in `phases.csv`, insieme a commit, host, numero di CPU, worker, device e dimensione del batch;
 3. su Linux registra in background l'utilizzo di CPU (`vmstat`, ogni secondo) e GPU (`nvidia-smi`, ogni secondo).
 
@@ -169,10 +169,10 @@ Ogni misura è un run di `bench/run.sh`, che:
 
 Per ottenere i dati, ho eseguito il seguente protocollo:
 - 3 ripetizioni per misura, si riporta la mediana e lo scarto (massimo − minimo) in percentuale della mediana; le eccezioni (misure singole) sono indicate;
-- commit registrato in ogni riga di `phases.csv`;
+- commit registrato in ogni riga di `phases.csv` (i commit della prima tornata sono precedenti a una riscrittura della storia del repository, la corrispondenza con quelli attuali è nell'Appendice C);
 - versioni bloccate in `rag/requirements.txt`; l'interprete e PyTorch dipendono dalla macchina: Python 3.13.4 e PyTorch 2.13.0 in locale, Python 3.12.3 e PyTorch 2.14.1 su `cloud-cpu-s` e `cloud-gpu` (build CPU e CUDA 12.6), PyTorch 2.15.0 su `cloud-cpu-l` (§9);
 - macchina locale con la sospensione di sistema disattivata (`caffeinate -i`);
-- s4 su CPU e su MPS misurata con una sola ripetizione per la durata (da 2,4 h a 6,9 h); per run così lunghi la variabilità relativa attesa è bassa, e sulle VM cloud lo scarto tra ripetizioni è rimasto sotto l'1% per s4 (§7.3).
+- s4 su CPU e su MPS misurata con una sola ripetizione per la durata (da 2,4 h a 6,9 h); per run così lunghi la variabilità relativa attesa è bassa, e sulle VM cloud lo scarto tra ripetizioni è rimasto sotto l'1,5% per s4 (§7.3).
 
 Dopo la prima tornata di misure ho allineato gli ambienti e ho ripetuto tutte le misure, nelle configurazioni con suffisso `-v2`. Ora ogni macchina usa Python 3.13.4, installato con uv [17], e PyTorch 2.14.1 nella build per CPU, CUDA 12.6 o macOS. Tutte le altre dipendenze sono fissate in `rag/constraints.txt`, generato dal virtualenv del Mac, quindi le librerie che convertono e indicizzano i documenti hanno la stessa versione ovunque. Le misure `-v2` sono partite tutte dallo stesso commit tra il 30 e il 31/10, con le VM in parallelo.
 
@@ -327,6 +327,8 @@ Una volta create a mano le prime due VM, ho proceduto con l'automatizzazione del
 | `make fetch-md` | `rsync` | configurazione split, VM CPU: copia anche Markdown e database del corpus completo |
 | `make push-md` | `rsync` | configurazione split, VM GPU: invia i Markdown e il database ricevuti dalla VM CPU |
 | `make down` | Terraform + CLI OpenStack | distrugge VM, porta, security group, IP, volume e lease |
+| `make ssh` | `ssh` | apre una sessione sulla VM del lease |
+| `make map` | `python -m http.server` | serve in locale la mappa degli embedding con i testi (§7.9), non riguarda la VM |
 
 Scelte di progetto:
 - **Lease fuori da Terraform.** Il provider OpenStack di Terraform copre i servizi standard (Nova, Neutron, Cinder) ma non Blazar, che è un'aggiunta di Chameleon. Il lease è quindi creato con la CLI `openstack reservation` e Terraform riceve solo l'id della prenotazione, che su KVM è anche l'id del flavor. L'infrastruttura è in parte **dichiarativa** (Terraform: stato desiderato, `plan`, `apply`, `destroy`) e in parte **imperativa** (comandi CLI); il Makefile le unisce. La libreria python-chi [13] avrebbe fatto lo stesso con più dipendenze.
@@ -448,7 +450,7 @@ Per descrivere lo scaling uso due grandezze. Lo *speedup* dice quante volte un r
 | 8 | 1054 · 1368 · 1058 | 1058 | 29,7% | 0,92 | 1,15× | 0,14 |
 | 10 | 1127 · 1144 · 1144 | 1144 | 1,5% | 0,85 | 1,06× | 0,11 |
 
-La serie senza OCR (`local-cpu`) ha lo stesso andamento: 1115 s con 1 worker, minimo di 688 s con 2 (S = 1,62), 1071 s con 10, con scarti sotto il 3,5%. L'OCR costa sul Mac solo il 9–28% in più per documento.
+La serie senza OCR (`local-cpu`) ha lo stesso andamento: 1115 s con 1 worker, minimo di 688 s con 2 (S = 1,62), 1071 s con 10, con scarti sotto il 3,5%. Con 1 e 2 worker l'OCR costa sul Mac solo il 9–28% in più per documento.
 
 Osservazioni:
 - Lo speedup si ferma a 2 worker e oltre **peggiora**: con 10 worker il tempo torna quasi quello seriale.
@@ -497,8 +499,8 @@ Con la correzione e l'ambiente allineato (§4.4) ho ripetuto la serie sul campio
 Osservazioni:
 - Ora lo speedup cresce fino a 10 worker, e con 10 worker il tempo è 3,7 volte più basso di quello della prima serie (308 s contro 1144 s).
 - Fino a 4 worker l'efficienza resta alta, poi cala. Oltre i 4 core performance i worker finiscono sui 6 core efficiency, più lenti, e da 8 a 10 worker si guadagna solo il 2%. Questa è la parte dell'ipotesi b che resta vera.
-- Con 10 worker il Mac converte il campione in 308 s, quanto la VM da 16 vCPU (318 s, §7.2).
-- Sulle VM la correzione non cambia i tempi (48 worker sulla VM GPU: 90 s prima e dopo), perché lì onnxruntime usava già un solo core.
+- Con 10 worker il Mac converte il campione in 308 s, quanto la VM da 16 vCPU (326 s, §7.2).
+- Sulle VM la correzione non cambia i tempi (48 worker sulla VM GPU: 91 s prima e 90 s dopo), perché lì onnxruntime usava già un solo core.
 - Gli scarti sono tutti sotto l'1%, contro il 17–30% della prima serie, perché questa volta il Mac non era usato durante le misure.
 
 Configurazione locale migliore: 10 worker, 308 s.
@@ -535,7 +537,7 @@ Osservazioni:
 - Tra le due tornate le VM Haswell sono più lente dell'1,5–3,3%, in modo uniforme su entrambe le VM e con ogni numero di worker, mentre sulla VM GPU le differenze vanno da −3,3% a +1,3%. Non riesco a separare l'effetto dell'ambiente allineato da quello di un nodo fisico diverso (§9), ma in ogni caso lo scaling non cambia e le conclusioni restano le stesse.
 - Le VM sono molto stabili. Nella seconda tornata lo scarto tra ripetizioni resta sotto l'1% sulle VM Haswell e arriva al massimo al 2,2% sulla VM GPU con 48 worker.
 - **Riproducibilità tra VM.** Le VM da 8 e da 16 vCPU hanno la stessa CPU, e con lo stesso numero di worker danno tempi quasi identici in entrambe le tornate. Nella prima la differenza era al massimo dello 0,4%, tra una VM creata a mano e una creata con Terraform a tre giorni di distanza. Nella seconda è al massimo dell'1,1%, con due VM create insieme.
-- Lo scaling è quasi lineare fino a 16 worker, con un'efficienza di 0,87 sulla VM da 16 vCPU e di 0,90 sulla VM GPU. Con 32 e 48 worker l'efficienza scende a 0,73 e 0,58. Con la legge di Amdahl, da S(48) si ricava una frazione seriale di circa l'1,6%, che prevede S(16) ≈ 13,0 e S(32) ≈ 21,5 contro i 14,3 e 23,3 misurati. Oltre alla parte seriale pesano lo sbilanciamento finale, perché con 48 processi ognuno converte circa 20 documenti e pochi documenti lunghi allungano la coda, e il dubbio che oltre una certa soglia le vCPU siano hyperthread invece di core fisici (§9).
+- Lo scaling è quasi lineare fino a 16 worker, con un'efficienza di 0,87 sulla VM da 16 vCPU e di 0,90 sulla VM GPU. Con 32 e 48 worker l'efficienza scende a 0,73 e 0,58. Con la legge di Amdahl, da S(48) si ricava una frazione seriale di circa l'1,5%, che prevede S(16) ≈ 13,0 e S(32) ≈ 21,7 contro i 14,3 e 23,3 misurati. Oltre alla parte seriale pesano lo sbilanciamento finale, perché con 48 processi ognuno converte circa 20 documenti e pochi documenti lunghi allungano la coda, e il dubbio che oltre una certa soglia le vCPU siano hyperthread invece di core fisici (§9).
 - **Velocità per core.** Con un solo worker, nella seconda tornata, un core M4 converte il campione in 1121 s (§7.1.2), un core Sapphire Rapids in 2511 s e un core Haswell in 4484 s, cioè 4 volte più lentamente del M4. Nella prima tornata la VM da 8 vCPU con 8 worker batteva il Mac, che non riusciva a usare i suoi core. Dopo la correzione di s3 il Mac con 10 worker (308 s) è invece 2 volte più veloce della VM da 8 vCPU (608 s) e veloce quanto quella da 16 (326 s).
 
 ### 7.3 s4: embedding per device
@@ -596,7 +598,7 @@ Per capire se la VM era sfruttata bene, durante il run ho registrato ogni second
 | Fase | CPU (48 vCPU) | GPU (H100) | Memoria della GPU |
 |---|---|---|---|
 | s3, conversione | occupata al 96% | ferma (0%) | non usata |
-| s4, embedding | occupata al 3% | occupata all'83% in media | al massimo 39,6 GB su 94 |
+| s4, embedding | occupata al 3% | occupata all'83% in media | al massimo 39.630 MiB (circa 41,6 GB) su 94 GB |
 
 Durante s3 la CPU lavora quasi sempre (del 96%, il 27% è tempo speso dal sistema operativo) e la GPU è ferma. Durante s4 succede il contrario, la GPU lavora e la CPU è quasi inattiva. Anche in s4 la GPU non è sempre al lavoro, perché in circa un secondo su dieci (l'8% dei campioni) è ferma, probabilmente mentre il programma prepara il blocco successivo di testi o scrive i vettori in Chroma.
 
@@ -663,7 +665,7 @@ Nella prima tornata non l'avevo eseguita, ma l'avevo ricostruita a partire dai t
 | Corpus | Configurazione | Ore, 1ª | Azure, 1ª | AWS, 1ª | Ore, 2ª | Azure, 2ª | AWS, 2ª |
 |---|---|---|---|---|---|---|---|
 | campione | monolitica (VM GPU) | 0,18 | 1,79 € | 1,47 € | 0,16 | 1,56 € | 1,28 € |
-| campione | split `cloud-cpu-s` (8 worker) + GPU | 0,41 | 1,65 € | 1,38 € | 0,36 | 1,41 € | 1,18 € |
+| campione | split `cloud-cpu-s` (8 worker) + GPU | 0,40 | 1,65 € | 1,38 € | 0,36 | 1,41 € | 1,18 € |
 | campione | split `cloud-cpu-l` (16 worker) + GPU | 0,33 | 1,69 € | 1,42 € | 0,28 | 1,44 € | 1,21 € |
 | completo | monolitica (VM GPU) | 3,40 | 33,10 € | 27,16 € | 3,38 | 32,89 € | 26,99 € |
 | completo | split `cloud-cpu-s` + GPU | 6,72 | 29,02 € | 24,21 € | 7,76 | 29,30 € | 24,55 € |
@@ -700,7 +702,7 @@ Osservazioni:
 - s4 sulla H100 ha richiesto 9.756 s, contro i 9.833 s del full run della prima tornata (−0,8%) con quasi lo stesso numero di chunk. L'embedding del corpus completo è quindi riproducibile anche a tre giorni di distanza e con l'ambiente cambiato.
 - s3 sulla VM CPU è durata il 27% in più dei ~7.400 s che avevo stimato in §7.6.2 con il rapporto tra corpus e campione della VM GPU (23,2). Sulla VM da 16 vCPU il rapporto misurato è 9.426 / 326 = 28,9. Una possibile spiegazione è che sulla VM GPU il run del campione con 48 worker sia allungato dalla coda finale sbilanciata (§7.2), che sul corpus completo pesa molto meno e quindi abbassa il rapporto. Non l'ho verificato, ma vuol dire che anche il rapporto tra corpus e campione dipende dalla macchina e dal numero di worker.
 - Il trasferimento dei Markdown tra le due VM, che nel calcolo della prima tornata avevo ignorato, richiede in tutto circa 3 minuti e mezzo passando dal Mac, cioè l'1% del tempo di s3 + s4.
-- Senza contare l'overhead, s3, trasferimento e s4 richiedono 19.383 s (5 h 23 min), contro gli 11.865 s della monolitica (2.109 s di s3 nel full run più 9.756 s di s4). Il tempo cresce quindi del 63%, mentre con la stima della prima tornata cresceva del 44%.
+- Senza contare l'overhead, s3, trasferimento e s4 richiedono 19.383 s (5 h 23 min), contro gli 11.865 s della monolitica (2.109 s di s3 nel full run più 9.756 s di s4). Il tempo cresce quindi del 63%, mentre con la stima della prima tornata cresceva del 44% (del 46% contando l'overhead, §7.6.2).
 - Il download sulla VM CPU è durato il 6% in meno che sulla VM GPU nel full run (9.587 s), a conferma che dipende dalla rete e dai server AIFA più che dalla macchina.
 
 ### 7.7 Locale o cloud: punto di pareggio
@@ -720,7 +722,7 @@ In questa sezione rispondo alla domanda 4 di §1, cioè da quale dimensione del 
 
 ### 7.8 s5: tempo di risposta a una domanda
 
-Per verificare l'ipotesi H4 ho misurato s5 con `bench/s5_bench.py`, sull'indice del campione costruito da s4 nella seconda tornata. Lo script pone 20 domande fisse (`bench/s5_questions.txt`), ognuna su un farmaco diverso del campione, e ripete ogni domanda 3 volte. Per ogni domanda misura separatamente i tre passi della ricerca, cioè l'embedding della domanda, la ricerca dei 30 candidati in Chroma e il riordino con il reranker. La risposta del modello linguistico non la misuro, perché passa dalla rete e dall'API di Claude e non dipende dalla macchina. In tabella riporto la mediana delle 60 misure.
+Per verificare l'ipotesi H4 ho misurato s5 con `bench/s5_bench.py`, sull'indice del campione costruito da s4 nella seconda tornata. Lo script pone 20 domande fisse (`bench/s5_questions.txt`), ognuna su un farmaco diverso del campione, e ripete ogni domanda 3 volte. Per ogni domanda misura separatamente i tre passi della ricerca, cioè l'embedding della domanda, la ricerca dei 30 candidati in Chroma e il riordino con il reranker. La risposta del modello linguistico non la misuro, perché passa dalla rete e dall'API di Claude e non dipende dalla macchina. Prima delle misure eseguo le prime 3 domande come riscaldamento, per non contare il caricamento dei modelli, e non le conto. In tabella riporto la mediana delle 60 misure. Queste misure usano le domande del commit `fc80997`. Nel commit `4a65fc5` le ho sostituite con domande che indicano anche il farmaco atteso, usate per la qualità in §7.9, quindi chi ripete la misura oggi usa domande diverse.
 
 | Config | Device | Embedding (ms) | Ricerca (ms) | Reranker (ms) | Totale (ms) | 95° percentile (ms) |
 |---|---|---|---|---|---|---|
@@ -757,7 +759,7 @@ Markdown (s3) ──> frammenti (s4) ────────┤                
 
 Per poter cambiare modello ho reso il modello di embedding una variabile (`EMBED_MODEL` in `rag/config.py`), e s4 e s5 ora chiamano `encode_document` e `encode_query`, che aggiungono il prefisso giusto per ogni modello. EmbeddingGemma 2 richiede versioni di transformers e sentence-transformers più recenti di quelle fissate in `rag/constraints.txt`, quindi ho eseguito entrambi i modelli in un ambiente separato sulla VM con la H100, con la stessa versione di PyTorch.
 
-Per la qualità, ogni domanda di s5 riguarda un farmaco preciso, e controllo due cose. La prima è se tra i 30 candidati c'è almeno un frammento di quel farmaco, la seconda è quanti dei 6 frammenti rimasti dopo il reranker sono di quel farmaco. Aggiungo una terza misura, che non dipende dalle domande. Rappresento ogni documento con la media dei vettori dei suoi frammenti, prendo i suoi 10 documenti più simili escludendo l'altro documento dello stesso farmaco, e conto quanti appartengono alla stessa classe ATC di primo livello (per esempio sistema nervoso o antimicrobici). Un valore più alto vuol dire che il modello mette vicini i farmaci della stessa area terapeutica.
+Per la qualità, ogni domanda di s5 riguarda un farmaco preciso, e controllo due cose. La prima è se tra i 30 candidati c'è almeno un frammento di quel farmaco, la seconda è quanti dei 6 frammenti rimasti dopo il reranker sono di quel farmaco. Il farmaco lo riconosco dal nome commerciale e non dal codice, quindi conta anche un frammento di un altro codice con lo stesso nome (per esempio BENADON corrisponde a 9 codici). Aggiungo una terza misura, che non dipende dalle domande. Rappresento ogni documento con la media dei vettori dei suoi frammenti, prendo i suoi 10 documenti più simili escludendo l'altro documento dello stesso farmaco, e conto quanti appartengono alla stessa classe ATC di primo livello (per esempio sistema nervoso o antimicrobici). Un valore più alto vuol dire che il modello mette vicini i farmaci della stessa area terapeutica.
 
 | | bge-m3, campione | Gemma 2, campione | bge-m3, completo | Gemma 2, completo |
 |---|---|---|---|---|
@@ -816,7 +818,7 @@ Nessuna misura è perfetta, e alcune scelte che ho fatto per contenere tempi e c
 - **Core fisici o virtuali.** La virtualizzazione di Chameleon (KVM) mostra alla VM ogni vCPU come un processore separato, e non dice se dietro c'è un core fisico o un *hyperthread*, cioè metà di un core condiviso con un'altra vCPU. Oltre una certa soglia potrebbero essere hyperthread, e questo abbasserebbe l'efficienza misurata con 32 e 48 worker.
 - **Versioni del software.** Nella prima tornata in locale usavo Python 3.13.4 e PyTorch 2.13.0, sul cloud Python 3.12.3 e PyTorch 2.14.1, e su `cloud-cpu-l` PyTorch 2.15.0, perché `bootstrap.sh` non fissava la versione di PyTorch e tra il 28 e il 29/10 ne è uscita una nuova. Per questo ho fissato PyTorch 2.14.1, l'ultima versione disponibile sia per macOS sia per Linux con build CPU e CUDA 12.6, ho allineato gli ambienti e ho ripetuto le misure (§4.4). Tra le due tornate i tempi cambiano al massimo del 3,3% per s3 e del 5% per s4, tranne che sulla GPU del Mac (§7.3). Le misure della seconda tornata però girano su VM nuove, quindi non posso separare l'effetto delle versioni da quello di un nodo fisico diverso.
 - **OCR.** L'OCR cambia il testo estratto, non solo il tempo. Tra le serie con e senza OCR 142 documenti su 972 hanno un Markdown diverso, e i chunk passano da 31.905 a 31.365. Il Mac con OCR e il cloud producono invece lo stesso testo (33.719.565 contro 33.720.024 caratteri, con 233 pagine passate all'OCR in entrambi i casi). Le misure di s4 in locale usano i chunk senza OCR, ma la differenza è dell'1,7% e non cambia la velocità in modo apprezzabile.
-- **Rappresentatività del campione.** Il campione sottostima del 25–36% i tempi del corpus completo, come ho mostrato in §7.5.
+- **Rappresentatività del campione.** Il campione sottostima del 25–56% i tempi del corpus completo, come ho mostrato in §7.5.
 - **Misure singole.** Alcune misure le ho eseguite una sola volta perché duravano ore. Sono s4 su CPU e su MPS, il full run, i batch 32 e 128, e s3 con un solo worker sulla VM GPU e su `cloud-cpu-l`.
 - **Rete.** La durata di s2 nel full run dipende dal server AIFA e dal collegamento transatlantico fino al Texas, quindi non è una misura della VM.
 - **Baseline.** La durata di s4 nella baseline (~2,5 h) l'avevo osservata e non misurata. Il confronto con il full run (2 h 44 min, con batch e software diversi) è quindi solo indicativo.
@@ -824,8 +826,8 @@ Nessuna misura è perfetta, e alcune scelte che ho fatto per contenere tempi e c
 - **Prezzi.** Uso i listini commerciali come equivalenti perché Chameleon è gratuito, ma le risorse non sono identiche (virtualizzazione, rete, disco, modello di H100). I prezzi inoltre cambiano nel tempo, per questo ognuno ha la sua data e la sua fonte.
 - **Configurazione eterogenea.** Nella prima tornata l'avevo solo calcolata, ignorando il trasferimento dei Markdown e stimando s3 sul corpus completo con il rapporto tra corpus e campione della VM GPU. Nella seconda l'ho eseguita (§7.6.3), ma i Markdown passano dal Mac, quindi il tempo di trasferimento dipende anche dalla mia connessione. Un trasferimento diretto tra le due VM sarebbe probabilmente più veloce.
 - **s5 senza modello linguistico.** Il tempo di s5 non comprende la risposta del modello linguistico, che dipende dalla rete e dall'API e non dalla macchina.
-- **Modelli di embedding.** Ho confrontato bge-m3 e EmbeddingGemma 2 in un ambiente separato sulla VM GPU, con transformers e sentence-transformers più recenti e con il codice di s4 e s5 modificato ma non ancora nel commit (in `phases.csv` il commit risulta `fc80997-dirty`). bge-m3 lavora in fp32 e EmbeddingGemma 2 in bf16, quindi il vantaggio di tempo dipende anche dalla precisione. La qualità è misurata su sole 20 domande e controlla solo il farmaco dei frammenti (§7.9).
-- **Overhead.** L'ho misurato su una VM CPU di Chameleon e l'ho assunto uguale per la VM GPU. Sui cloud commerciali la creazione di una VM può essere più rapida o più lenta.
+- **Modelli di embedding.** Ho confrontato bge-m3 e EmbeddingGemma 2 in un ambiente separato sulla VM GPU, con transformers e sentence-transformers più recenti e con il codice di s4 e s5 modificato dopo il commit delle misure (in `phases.csv` il commit risulta `fc80997-dirty`). Le modifiche sono state committate poi in `4a65fc5`. bge-m3 lavora in fp32 e EmbeddingGemma 2 in bf16, quindi il vantaggio di tempo dipende anche dalla precisione. La qualità è misurata su sole 20 domande e controlla solo il farmaco dei frammenti (§7.9).
+- **Overhead.** Nella prima tornata l'ho misurato su una VM CPU di Chameleon e l'ho assunto uguale per la VM GPU, nella seconda l'ho misurato per entrambe (§6). Sui cloud commerciali la creazione di una VM può essere più rapida o più lenta.
 - **Log.** PyMuPDF stampa prima di ogni messaggio un blocco crescente di byte nulli, che portava i log fino a 19 MB per run. Il problema riguarda solo la dimensione dei log e non le misure, e ora `run.sh` filtra quei byte.
 
 ---
@@ -840,7 +842,7 @@ Riprendo le cinque domande di §1 e rispondo in base ai risultati.
 4. **Quando conviene il cloud rispetto alla macchina locale?** In tempo il cloud vince già sopra circa 25 documenti. In euro vince sempre il locale, ma al Mac il corpus completo richiederebbe circa 3,4 giorni. Il cloud quindi vende tempo, a 0,09–0,36 € per ogni ora risparmiata. Per la stessa GPU i fornitori differiscono di quasi 3 volte, e questa scelta pesa più di quella dell'architettura.
 5. **Come scala la conversione da PDF a Markdown con il numero di core?** Sul cloud quasi linearmente fino a 16 worker (efficienza 0,87–0,90), poi sempre meno (0,58 con 48). Sul Mac all'inizio si fermava a 2 worker, per i thread interni di onnxruntime e la memoria occupata da altre applicazioni. Dopo la correzione scala bene fino a 4 worker e poi meno, perché i core efficiency sono più lenti, e con 10 worker converte il campione in 308 s, quanto la VM da 16 vCPU.
 
-Dal lavoro ho tratto anche una lezione di metodo. Il campione fisso rende i confronti ripetibili ed economici, ma i primi 500 farmaci non rappresentano bene il corpus e sottostimano i tempi reali del 25–36%. Scelte come la dimensione del batch, che sul campione sembravano chiare, vanno quindi verificate sul carico reale. Anche ripetere le misure è servito. Con gli ambienti allineati i tempi delle VM sono cambiati di pochi punti percentuali, mentre il risultato del Mac è cambiato del tutto, e la configurazione eterogenea eseguita davvero è risultata più lenta di quanto prevedeva la stima.
+Dal lavoro ho tratto anche una lezione di metodo. Il campione fisso rende i confronti ripetibili ed economici, ma i primi 500 farmaci non rappresentano bene il corpus e sottostimano i tempi reali del 25–56%. Scelte come la dimensione del batch, che sul campione sembravano chiare, vanno quindi verificate sul carico reale. Anche ripetere le misure è servito. Con gli ambienti allineati i tempi delle VM sono cambiati di pochi punti percentuali, mentre il risultato del Mac è cambiato del tutto, e la configurazione eterogenea eseguita davvero è risultata più lenta di quanto prevedeva la stima.
 
 Il lavoro si può estendere in diverse direzioni:
 - creare un'immagine con l'ambiente già installato, per ridurre la configurazione della VM;
@@ -853,7 +855,8 @@ Il lavoro si può estendere in diverse direzioni:
 ## Appendice A — Riproduzione delle misure locali
 
 ```bash
-python -m venv .venv && .venv/bin/pip install -r rag/requirements.txt
+uv venv --python 3.13.4 .venv && uv pip install --python .venv -r rag/requirements.txt -c rag/constraints.txt
+brew install tesseract tesseract-lang                          # OCR (Debian/Ubuntu: apt install tesseract-ocr tesseract-ocr-ita)
 bench/make_sample.sh 500                                       # campione fisso
 for w in 1 2 4 8 10; do for r in 1 2 3; do
   CONFIG=local-cpu-ocr WORKERS=$w bench/run.sh samples/n500 s3 # scaling s3 (Tesseract installato)
@@ -868,16 +871,48 @@ CONFIG=local-mps DEVICE=mps .venv/bin/python bench/s5_bench.py results/local-mps
 
 ## Appendice B — Riproduzione delle misure cloud
 
-Prerequisiti: credenziali applicative di Chameleon in `~/.config/openstack/clouds.yaml` (cloud
-`chameleon`), Terraform, la CLI `openstack` con il plugin Blazar, `jq`, una coppia di chiavi registrata
-su Chameleon.
+Prerequisiti:
+- credenziali applicative di Chameleon in `~/.config/openstack/clouds.yaml`, con il cloud chiamato `chameleon`;
+- Terraform, la CLI `openstack` con il plugin Blazar, `jq`;
+- una coppia di chiavi registrata su Chameleon con il nome `farmaci-h100` e la chiave privata in `~/.ssh/chameleon_farmaci` (si cambiano in `infra/main.tf` e nel `Makefile`);
+- il campione `samples/n500.tar.gz`, creato una volta con `bench/make_sample.sh 500`, che `make deploy` copia sulla VM.
+
+Il piano di misure eseguito sulla VM è `bench/plan_<config>.sh`, e deve essere nel commit corrente. Nel repository ci sono i piani di `cloud-cpu-l`, `cloud-cpu-l-v2`, `cloud-cpu-s-v2`, `cloud-gpu-v2`, `split-cpu` e `split-gpu`. Ogni comando per una VM deve avere lo stesso `LEASE_NAME` e la stessa `CONFIG`.
 
 ```bash
-make lease up deploy bench                     # cloud-cpu-l: piano in bench/plan_cloud-cpu-l.sh
-make fetch down                                # a fine misure (log sulla VM: ~/bench.log, BENCH_DONE)
-make lease up deploy bench FLAVOR_ID=<id> LEASE_NAME=<nome> CONFIG=<config>   # altre configurazioni
-.venv/bin/python bench/collect.py
+# VM solo CPU (default: m1.xxlarge, CONFIG=cloud-cpu-l)
+make lease up deploy bench
+make fetch down                                # a fine misure (log sulla VM: ~/bench.log, ultima riga BENCH_DONE)
+
+# VM con la H100: id del flavor da `openstack --os-cloud chameleon flavor list`
+make lease up deploy bench FLAVOR_ID=<id> LEASE_NAME=aifa-gpu-v2 CONFIG=cloud-gpu-v2 \
+     IMAGE=CC-Ubuntu24.04-CUDA VOLUME_GB=30
+make fetch down LEASE_NAME=aifa-gpu-v2 CONFIG=cloud-gpu-v2
+
+# configurazione split: s1-s3 sulla VM CPU, Markdown via Mac, s4 e s5 sulla H100
+make lease up deploy bench CONFIG=split-cpu LEASE_NAME=aifa-split-cpu
+make fetch fetch-md down CONFIG=split-cpu LEASE_NAME=aifa-split-cpu
+make lease up deploy push-md bench CONFIG=split-gpu SPLIT_FROM=split-cpu LEASE_NAME=aifa-split-gpu \
+     FLAVOR_ID=<id> IMAGE=CC-Ubuntu24.04-CUDA VOLUME_GB=30
+make fetch down CONFIG=split-gpu LEASE_NAME=aifa-split-gpu
+
+.venv/bin/python bench/collect.py && .venv/bin/python bench/cost_model.py && .venv/bin/python bench/charts.py
 ```
+
+Il confronto dei modelli di embedding (§7.9) usa le variabili `EMBED_MODEL` (per esempio `google/embeddinggemma-2`) e `CHROMA_DIR` (un indice separato per ogni modello), in un ambiente con transformers e sentence-transformers più recenti di `rag/constraints.txt`.
+
+## Appendice C — Commit della prima tornata
+
+Il 30/10/2026 ho riscritto la storia del repository per cambiare l'email degli autori dei commit. I commit registrati nei `phases.csv` della prima tornata sono precedenti alla riscrittura e non compaiono più nella storia, ma i file sono identici a quelli dei commit corrispondenti qui sotto, che hanno lo stesso messaggio. I commit della seconda tornata (`fc80997`) sono successivi e sono nella storia.
+
+| Configurazioni | Commit in `phases.csv` | Commit nella storia |
+|---|---|---|
+| `local-cpu`, `local-mps` | `1d7fca1` | `aa15aee` |
+| `local-cpu-ocr` | `09cbc52` | `ece6f5f` |
+| `cloud-cpu-s` | `74f8d5b` | `55dcdca` |
+| `cloud-gpu`, `cloud-gpu-full` | `5830751` | `5aa36e4` |
+| `cloud-cpu-l` | `3779f10` | `a53cb8f` |
+| baseline v0 | `93b93de` | `86527c0` (tag `baseline-v0`) |
 
 ---
 

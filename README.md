@@ -41,7 +41,7 @@ the one quoted here.
 | `datasets/` | AIFA open-data CSVs (drug list, active ingredients, ATC codes) |
 | `bench/` | benchmark harness: sample creation, instrumented runs, results collection, cost model, charts |
 | `infra/` | Terraform for the Chameleon VM (security group, port, instance, floating IP) |
-| `Makefile` | VM lifecycle on Chameleon: `lease`, `up`, `deploy`, `bench`, `fetch`, `down`, `ssh` |
+| `Makefile` | VM lifecycle on Chameleon: `lease`, `up`, `deploy`, `bench`, `fetch`, `fetch-md`, `push-md`, `down`, `ssh`; `map` serves the embedding map locally |
 | `chameleon/` | `bootstrap.sh` (VM setup), scripts of the original manual full run (baseline v0) |
 | `results/` | measurements: one folder per run, plus `all.csv`, `costs.csv`, `costs_split.csv`, `infra_times.csv` |
 | `docs/` | report, charts, screenshots of the manual procedure, sources |
@@ -83,7 +83,7 @@ export PILOT_N=100                          # number of drugs; 0 = all 12,599 (~
 ../.venv/bin/streamlit run ui.py --server.fileWatcherType none
 ```
 
-s5 answers with Claude by default and needs `ANTHROPIC_API_KEY`. With `LLM_PROVIDER=ollama` it uses a local Ollama model instead. Only the question
+s5 answers with Claude by default and needs `ANTHROPIC_API_KEY`. With `LLM_PROVIDER=ollama` it uses a local Ollama model instead, with `LLM_PROVIDER=openai` any OpenAI-compatible server (for example llama.cpp on another machine, reached through an SSH tunnel). Only the question
 and the retrieved chunks leave the machine.
 
 | Variable | Default | Meaning |
@@ -97,6 +97,7 @@ and the retrieved chunks leave the machine.
 | `EMBED_MODEL` | `BAAI/bge-m3` | s4/s5 embedding model; s5 must use the model that built the index |
 | `LLM_PROVIDER` / `LLM_MODEL` | `claude` / `claude-opus-4-8` | s5 generator |
 | `OLLAMA_MODEL` / `OLLAMA_HOST` | `qwen2.5:7b` / `http://localhost:11434` | s5 with Ollama |
+| `OPENAI_BASE_URL` | `http://127.0.0.1:8080/v1` | s5 with `LLM_PROVIDER=openai`: any OpenAI-compatible server (llama.cpp `llama-server --jinja`, vLLM) |
 
 ## Benchmarks
 
@@ -171,7 +172,7 @@ make fetch down                # copy results to results/<config>/, destroy VM a
 - The benchmark plan is `bench/plan_<config>.sh`. Other configurations:
   `make lease up deploy bench FLAVOR_ID=<flavor id> LEASE_NAME=<name> CONFIG=<config>`
   (flavor ids from `openstack --os-cloud chameleon flavor list`).
-- Every target appends its duration to `results/infra_times.csv`.
+- Every target except `bench`, `ssh` and `map` appends its duration to `results/infra_times.csv`.
 - A lease consumes Service Units for its whole duration: run `make down` as soon as the plan is done.
 - Several VMs can run together: each lease has its own Terraform workspace, so every command for a VM
   must carry its `LEASE_NAME`. The split configuration (s3 on a CPU VM, s4 on the H100, Markdown moved
@@ -185,7 +186,8 @@ make fetch down                # copy results to results/<config>/, destroy VM a
 - [docs/embedding-space.html](docs/embedding-space.html) — interactive map of the embedding space (see above).
 - [aifa-drug-research](https://github.com/BeastOfShadow/aifa-drug-research) — the work after the exam (faithful PDF to Markdown conversion, sections, vocabulary, embeddings), moved out of this repo with its history; tag `esame-v1` is the last state with `conv/` here.
 - [APPROFONDIMENTO_IAC.md](APPROFONDIMENTO_IAC.md) — the original plan of the cloud extension.
-- [LAVORO_SVOLTO.md](LAVORO_SVOLTO.md) — log of the first version (baseline v0).
+- [LAVORO_SVOLTO.md](docs/archivio/LAVORO_SVOLTO.md) — log of the first version (baseline v0).
+- [notebooks/datasets.ipynb](notebooks/datasets.ipynb) — the three AIFA CSVs: columns, examples, nulls, unique values.
 
 ## License
 
