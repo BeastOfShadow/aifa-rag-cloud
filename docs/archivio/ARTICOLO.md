@@ -281,10 +281,10 @@ le query girano offline sul Mac (retrieval leggero, solo la generazione chiama l
 
 > *Sostituire i placeholder con le immagini reali.*
 
-- `![Kernel picker VSCode](./img/kernel.png)` — selezione kernel/venv
-- `![Terminale s3 + OCR](./img/s3_ocr.png)` — conversione parallela con messaggi Tesseract
-- `![Console Chameleon](./img/chameleon_lease.png)` — lease H100 attivo
-- `![Progresso download/embed](./img/progress.png)` — barre tqdm
+- `![Kernel picker VSCode](../img/kernel.png)` — selezione kernel/venv
+- `![Terminale s3 + OCR](../img/s3_ocr.png)` — conversione parallela con messaggi Tesseract
+- `![Console Chameleon](../img/chameleon_lease.png)` — lease H100 attivo
+- `![Progresso download/embed](../img/progress.png)` — barre tqdm
 
 ---
 

@@ -5,7 +5,7 @@ Estensione del progetto concordata con il prof. Canonico (opzione 3):
 > automatizzare il provisioning dell'infrastruttura (infrastructure as code) e confrontare costi e
 > prestazioni di diverse configurazioni (solo CPU, GPU, locale e cloud).
 
-Il punto di partenza è descritto in [LAVORO_SVOLTO.md](LAVORO_SVOLTO.md). Qui ci sono gli obiettivi,
+Il punto di partenza è descritto in [LAVORO_SVOLTO.md](docs/archivio/LAVORO_SVOLTO.md). Qui ci sono gli obiettivi,
 le domande di ricerca, il disegno degli esperimenti e il piano di lavoro.
 
 ---
@@ -174,7 +174,7 @@ Risultato atteso: un grafico **tempo vs costo** per ogni configurazione, con la 
 4. Almeno 3 ripetizioni per misura; si riportano mediana e variabilità.
 5. Primo run a vuoto (*warm-up*) escluso dalle misure di s5 per non contare il caricamento dei modelli.
 6. Tutti i risultati in CSV, grafici generati da script (come già fatto con
-   [docs/generate_charts.py](docs/generate_charts.py)).
+   [docs/archivio/generate_charts.py](docs/archivio/generate_charts.py)).
 7. Rimisurare in condizioni controllate i numeri attuali ottenuti da stime o da un solo batch
    (es. throughput dell'embedding su H100).
 

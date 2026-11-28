@@ -2,7 +2,7 @@
 
 Questo documento ricostruisce, passo per passo, tutto il lavoro fatto finora sul progetto: dai dati di
 partenza fino al sistema RAG interrogabile in locale, con particolare attenzione al ruolo del cloud
-(Chameleon Cloud). Le note tecniche estese e i grafici sono in [docs/ARTICOLO.md](docs/ARTICOLO.md).
+(Chameleon Cloud). Le note tecniche estese e i grafici sono in [docs/ARTICOLO.md](ARTICOLO.md).
 
 ---
 
@@ -38,7 +38,7 @@ Vincoli scelti:
 
 ## 2. Dati di partenza
 
-Tre file CSV open data AIFA, in [datasets/](datasets/):
+Tre file CSV open data AIFA, in [datasets/](../../datasets/):
 
 | File | Righe | Contenuto |
 |---|---|---|
@@ -70,23 +70,23 @@ criteri strutturati.
 
 ## 4. La pipeline, passo per passo
 
-Gli script sono in [rag/](rag/), la configurazione centrale in [rag/config.py](rag/config.py).
+Gli script sono in [rag/](../../rag/), la configurazione centrale in [rag/config.py](../../rag/config.py).
 I passi 2 e 3 sono **riprendibili**: se interrotti, al rilancio saltano ciò che è già stato fatto.
 Il passo 1 ricrea le tabelle anagrafiche (veloce), il passo 4 ricostruisce l'indice da zero.
 
-### Passo 1 — Dati strutturati → SQLite ([s1_structured.py](rag/s1_structured.py))
+### Passo 1 — Dati strutturati → SQLite ([s1_structured.py](../../rag/s1_structured.py))
 - Lettura dei tre CSV forzando tutte le colonne a stringa (i codici AIC hanno zeri iniziali:
   `000152037` letto come numero diventerebbe `152037` e i join fallirebbero).
 - Scrittura in `data/farmaci.sqlite` (tabelle `atc`, `pa`, `conf`) con indici sulle chiavi.
 
-### Passo 2 — Download dei PDF ([s2_download.py](rag/s2_download.py))
+### Passo 2 — Download dei PDF ([s2_download.py](../../rag/s2_download.py))
 - Download asincrono (`httpx` + `asyncio`) con concorrenza limitata a 6 richieste, per non
   sovraccaricare i server AIFA, retry con backoff e user-agent identificativo.
 - Cache: i file già scaricati (o già convertiti) vengono saltati.
 - Ogni esito (ok, 404, 500, byte scaricati) è registrato in una tabella `docs` di SQLite che fa da
   **manifest** del corpus.
 
-### Passo 3 — PDF → Markdown ([s3_pdf_to_md.py](rag/s3_pdf_to_md.py))
+### Passo 3 — PDF → Markdown ([s3_pdf_to_md.py](../../rag/s3_pdf_to_md.py))
 - Conversione con `pymupdf4llm`, che mantiene la struttura (titoli, elenchi, tabelle) in Markdown.
 - Le pagine-immagine e i documenti scansionati vengono passati in OCR (Tesseract, lingua italiana).
 - **Parallelizzazione** con `multiprocessing.Pool` su tutti i core disponibili: in seriale l'OCR
@@ -94,7 +94,7 @@ Il passo 1 ricrea le tabelle anagrafiche (veloce), il passo 4 ricostruisce l'ind
 - I documenti con poco testo per pagina vengono marcati come scansionati per il report finale.
 - Il PDF viene cancellato dopo la conversione (resta solo il Markdown, ~1 GB in totale).
 
-### Passo 4 — Chunking, embedding e indicizzazione ([s4_index.py](rag/s4_index.py))
+### Passo 4 — Chunking, embedding e indicizzazione ([s4_index.py](../../rag/s4_index.py))
 - **Pulizia**: rimozione del testo legale AIFA ripetuto in ogni documento ("Documento reso disponibile
   da AIFA il…"), che altrimenti inquinerebbe la ricerca.
 - **Chunking per sezione**: FI e RCP hanno sezioni numerate standard (es. RCP 4.3 Controindicazioni,
@@ -107,12 +107,12 @@ Il passo 1 ricrea le tabelle anagrafiche (veloce), il passo 4 ricostruisce l'ind
   a batch da 256.
 - Salvataggio in ChromaDB persistente (`data/chroma`, ~11 GB): **804.995 chunk**.
 
-### Passo 5 — Report dei mancanti ([report_missing.py](rag/report_missing.py))
+### Passo 5 — Report dei mancanti ([report_missing.py](../../rag/report_missing.py))
 - Dal manifest produce `data/missing.csv`: ogni FI/RCP non indicizzato con motivo (404, 500, errore),
   farmaco, ATC e ditta. Esito: ~7.000 documenti mai pubblicati da AIFA (404, attesi) e 58 errori 500
   transitori, recuperabili rilanciando.
 
-### Passo 6 — Interrogazione ([s5_query.py](rag/s5_query.py), [ui.py](rag/ui.py))
+### Passo 6 — Interrogazione ([s5_query.py](../../rag/s5_query.py), [ui.py](../../rag/ui.py))
 - **Stadio 1, recall**: la domanda viene trasformata in vettore con bge-m3 e si recuperano i 30 chunk
   più simili (con filtri opzionali sui metadati).
 - **Stadio 2, precisione**: un cross-encoder (`BAAI/bge-reranker-v2-m3`) rivaluta le 30 coppie
@@ -138,12 +138,12 @@ Sul Mac mini M4 locale due fasi non erano praticabili:
 
 ### 5.3 Come
 1. **Prenotazione** del lease e avvio dell'istanza (fatto manualmente dalla dashboard).
-2. **Bootstrap riproducibile** con [chameleon/bootstrap.sh](chameleon/bootstrap.sh): verifica driver
+2. **Bootstrap riproducibile** con [chameleon/bootstrap.sh](../../chameleon/bootstrap.sh): verifica driver
    NVIDIA, installazione dipendenze di sistema (Python, OCR Tesseract in italiano), creazione del
    virtualenv, installazione di PyTorch con la build CUDA corretta, verifica che la GPU sia visibile.
-3. **Run completo** con [chameleon/run_full.sh](chameleon/run_full.sh) (passi 1→5), lanciato in modo
+3. **Run completo** con [chameleon/run_full.sh](../../chameleon/run_full.sh) (passi 1→5), lanciato in modo
    da sopravvivere alla chiusura della sessione SSH.
-4. **Ripresa** dopo interruzione con [chameleon/run_rest.sh](chameleon/run_rest.sh), che riparte dalla
+4. **Ripresa** dopo interruzione con [chameleon/run_rest.sh](../../chameleon/run_rest.sh), che riparte dalla
    conversione sfruttando il fatto che ogni passo salta il lavoro già fatto.
 5. **Rientro dei risultati** in locale via `rsync` (`data/chroma`, `data/md`, `data/farmaci.sqlite`,
    `data/missing.csv`), poi rilascio della risorsa.
@@ -185,4 +185,4 @@ Il professore ha osservato che il cloud non era abbastanza evidente nel lavoro. 
 
 Questi limiti sono il punto di partenza dell'estensione concordata con il professore (opzione 3):
 **infrastructure as code e confronto di costi e prestazioni tra configurazioni diverse**.
-Il piano è in [APPROFONDIMENTO_IAC.md](APPROFONDIMENTO_IAC.md).
+Il piano è in [APPROFONDIMENTO_IAC.md](../../APPROFONDIMENTO_IAC.md).
